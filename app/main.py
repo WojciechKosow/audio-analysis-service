@@ -35,14 +35,23 @@ async def analyze_audio(file: UploadFile = File(...)):
     if len(content) > settings.max_file_size_mb * 1024 * 1024:
         raise HTTPException(status_code=422, detail="File too large")
 
-    with tempfile.NamedTemporaryFile(suffix=f".{extension}", delete=True) as tmp:
-        tmp.write(content)
-        tmp.flush()
+    tmp_path = None
+    try:
+        tmp_fd = tempfile.NamedTemporaryFile(
+            suffix=f".{extension}", delete=False
+        )
+        tmp_path = tmp_fd.name
+        tmp_fd.write(content)
+        tmp_fd.close()
 
-        try:
-            y, sr = librosa.load(tmp.name, sr=22050)
-        except Exception as e:
-            raise HTTPException(status_code=422, detail=f"Cannot decode audio: {e}")
+        y, sr = librosa.load(tmp_path, sr=22050)
+    except HTTPException:
+        raise
+    except Exception as e:
+        raise HTTPException(status_code=422, detail=f"Cannot decode audio: {e}")
+    finally:
+        if tmp_path:
+            Path(tmp_path).unlink(missing_ok=True)
 
     beat_data = analyze_beats(y, sr)
     mood_data = analyze_mood(y, sr)
